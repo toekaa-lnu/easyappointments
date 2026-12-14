@@ -194,6 +194,20 @@ class Console extends EA_Controller
     }
 
     /**
+     * LNU: Delete only the attached files of ended appointments, and orphaned files (README.md #26).
+     *
+     * This is also part of "cleanup". Use it on its own to run the attached files retention without the other tasks.
+     *
+     * Usage:
+     *
+     * php index.php console cleanup_attached_files
+     */
+    public function cleanup_attached_files(): void
+    {
+        $this->cleanup->cleanup_attached_files();
+    }
+
+    /**
      * Show help information about the console capabilities.
      *
      * Use this method to see the available commands.
@@ -223,7 +237,8 @@ class Console extends EA_Controller
             '⇾ php index.php console install',
             '⇾ php index.php console backup',
             '⇾ php index.php console sync',
-            '⇾ php index.php console cleanup    (cleans sessions, logs, cache, and customer data)',
+            '⇾ php index.php console cleanup    (cleans sessions, logs, cache, customer data and attached files)',
+            '⇾ php index.php console cleanup_attached_files    (deletes attached files of ended appointments)',
             '',
             '',
         ];

@@ -71,8 +71,10 @@ window.App.Utils.AttachedFiles = (function () {
      *
      * @param {Number|String|null} appointmentId Needed to build download links for existing files.
      * @param {String[]} existingFileNames File names already attached to the appointment.
+     * @param {String|null} appointmentHash The customer's appointment hash, used instead of the appointment ID on the
+     * public booking page (README.md #26).
      */
-    function initialize(appointmentId, existingFileNames = []) {
+    function initialize(appointmentId, existingFileNames = [], appointmentHash = null) {
         $('.attached-file-input').val(null);
         $('.attached-file-name-row').hide();
 
@@ -84,8 +86,14 @@ window.App.Utils.AttachedFiles = (function () {
             const fileName = existingFileNames[i - 1];
 
             if (fileName) {
-                const url = App.Utils.Url.baseUrl(`storage/uploads/${appointmentId}/${encodeURIComponent(fileName)}`);
-                $name.html(`<a href="${url}" target="_blank">${App.Utils.String.escapeHtml(fileName)}</a>`);
+                // LNU: Files are served by the attached_files controller, which checks access (README.md #26).
+                const access = appointmentHash
+                    ? `hash=${encodeURIComponent(appointmentHash)}`
+                    : `appointment_id=${encodeURIComponent(appointmentId)}`;
+                const url = App.Utils.Url.siteUrl(
+                    `attached_files/download?${access}&file=${encodeURIComponent(fileName)}`,
+                );
+                $name.empty().append($('<a/>', {href: url, text: fileName}));
                 $row.data('filename', fileName).data('discarded', false).show();
             } else {
                 $row.removeData('filename').removeData('discarded').hide();

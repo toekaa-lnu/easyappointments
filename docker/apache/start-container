@@ -1,0 +1,43 @@
+#!/bin/bash
+set -e
+
+echo "➜ Ignore Permission Changes"
+git config --global --add safe.directory /var/www/html
+git config core.fileMode false || true
+
+echo "➜ Set Correct Permissions"
+chmod -R 777 storage
+
+if [[ ! -f config.php ]]; then
+    echo "➜ Create config.php for the Docker environment"
+    sed -e "s#const BASE_URL = .*#const BASE_URL = 'http://localhost:${EA_PORT:-8081}';#" \
+        -e "s#const DEBUG_MODE = .*#const DEBUG_MODE = true;#" \
+        -e "s#const DB_HOST = .*#const DB_HOST = 'mysql';#" \
+        -e "s#const DB_NAME = .*#const DB_NAME = 'easyappointments';#" \
+        -e "s#const DB_USERNAME = .*#const DB_USERNAME = 'user';#" \
+        -e "s#const DB_PASSWORD = .*#const DB_PASSWORD = 'password';#" \
+        config-sample.php > config.php
+fi
+
+echo "➜ Install Composer Dependencies"
+composer install --no-interaction --no-progress  # fast when already in sync with composer.lock
+
+echo "➜ Install NPM Dependencies"
+npm install --no-audit --no-fund
+
+echo "➜ Build Project Assets"
+[[ -d assets/vendor ]] || npx gulp compile
+
+echo "➜ Wait For The Database"
+until php -r "mysqli_report(MYSQLI_REPORT_OFF); exit(@mysqli_connect('mysql', 'user', 'password', 'easyappointments') ? 0 : 1);"; do sleep 2; done
+
+if ! php -r "mysqli_report(MYSQLI_REPORT_OFF); \$db = mysqli_connect('mysql', 'user', 'password', 'easyappointments'); exit(mysqli_query(\$db, 'SELECT 1 FROM ea_users LIMIT 1') ? 0 : 1);" 2>/dev/null; then
+    echo "➜ Install Easy!Appointments (administrator / administrator)"
+    php index.php console install
+else
+    echo "➜ Migrate Database"
+    php index.php console migrate
+fi
+
+echo "➜ Listen To Incoming Requests on http://localhost:${EA_PORT:-8081}"
+exec apache2-foreground

@@ -1,0 +1,54 @@
+# Production-like local test environment (Apache, like the Lnu server).
+#
+#   docker compose -f docker-compose.apache.yml up -d --build
+#
+#   App:        http://localhost:8081  (administrator / administrator)
+#   Mailpit:    http://localhost:8026  (all e-mail ends up here, nothing is sent out)
+#   phpMyAdmin: http://localhost:8082
+#
+#   Tests:      docker compose -f docker-compose.apache.yml exec apache composer test
+#   Cleanup:    docker compose -f docker-compose.apache.yml exec apache php index.php console purge_attached_files
+#
+# Ports can be changed with EA_PORT, MAILPIT_PORT and PMA_PORT, e.g. EA_PORT=9081 docker compose ... up -d
+# The database lives in a named volume: "down -v" gives a fresh installation.
+name: easyappointments-apache
+
+services:
+  apache:
+    build: docker/apache
+    working_dir: /var/www/html
+    environment:
+      - EA_PORT=${EA_PORT:-8081}
+    volumes:
+      - '.:/var/www/html'
+    ports:
+      - '127.0.0.1:${EA_PORT:-8081}:80'
+    depends_on:
+      - mysql
+      - mailpit
+
+  mysql:
+    image: 'mysql:8.0'
+    volumes:
+      - 'mysql-data:/var/lib/mysql'
+    environment:
+      - MYSQL_ROOT_PASSWORD=secret
+      - MYSQL_DATABASE=easyappointments
+      - MYSQL_USER=user
+      - MYSQL_PASSWORD=password
+
+  mailpit:
+    image: 'axllent/mailpit:v1.7'
+    ports:
+      - '127.0.0.1:${MAILPIT_PORT:-8026}:8025'
+
+  phpmyadmin:
+    image: 'phpmyadmin:5.2.1'
+    ports:
+      - '127.0.0.1:${PMA_PORT:-8082}:80'
+    environment:
+      - 'PMA_HOST=mysql'
+      - 'UPLOAD_LIMIT=102400K'
+
+volumes:
+  mysql-data:
