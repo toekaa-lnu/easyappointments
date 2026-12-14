@@ -37,6 +37,7 @@ Here is a list of changes we have done so far. For each feature, there is a shor
 23. **[Language Replacements Support](#23-language-replacements-support)**
 24. **[Provider Daily Booking Limit](#24-provider-daily-booking-limit)**
 25. **[Reply To Customer for Provider Email](#25-reply-to-customer-for-provider-email)**
+26. **[Attached Files Retention and Protected Download](#26-attached-files-retention-and-protected-download)**
 
 There are also common instructions for taking these features into use, some problem situations and how to solve them, and finally a disclaimer:
 
@@ -1252,6 +1253,85 @@ In case you have tested this feature and decide that you don't want to have it a
    ```bash
    git revert a846aa0807ece58ff8ba4f8bb0d9aa6f0768666c
    ```
+
+
+## 26. Attached Files Retention and Protected Download
+
+This feature extends [Attached Files Support](#2-attached-files-support). Attached files can contain personal data, such as texts written by students, so they should not be kept longer than needed and should only be available to those who need them.
+
+**Retention.** A new subsetting **Days to Keep Files after the Appointment** is added under *Admin > Settings > Booking Settings > Attached Files*. The files of an appointment are deleted by the nightly cleanup job once the given number of whole days has passed after the appointment day. The default is `0`, which means that the files are deleted the night after the appointment. If the setting is left empty, the files are kept until the appointment is deleted. The cleanup job also removes folders of appointments that no longer exist, and loose files left in `storage/uploads/` by the older storage format of attached files.
+
+The files are now also always deleted together with the appointment, whichever way it is deleted: in the calendar, through the API, when the customer cancels the booking, or when the customer, provider or service is deleted (which removes their appointments too).
+
+**Protected download.** Attached files used to be linked directly as `storage/uploads/<appointment id>/<file name>`, so anyone could download a file by guessing the (sequential) appointment ID and the file name. Now the files are only served through a download address in the application, `index.php/attached_files/download`, which checks access:
+* **Backend users** get the file if they may see the appointment in the calendar: administrators, secretaries of the provider, the provider, and any provider when [Extended Permissions for Providers in Backend](#9-extended-permissions-for-providers-in-backend) is enabled.
+* **Customers** get the file with the secret appointment hash, the same as in the link to manage the booking in their email.
+
+The file is always sent as a download, never shown in the browser. The web server must not serve `storage/` directly (see below).
+
+### 26.1. How to Add This Feature to Your Build
+
+To add this feature to your build, follow these steps:
+
+1. *Do this once before adding any of the feature commits*: Do the steps in [Required Commands and Commits](#required-commands-and-commits). This will make sure that you have the *main* branch of the Lnu fork of Easy!Appointments available and some shared commits already installed. 
+
+2. This feature requires [Attached Files Support](#2-attached-files-support), so add that first. Then add this feature with the following command in the root of your Easy!Appointments installation:
+   ```bash
+   git cherry-pick 5c89b055c00e0288b7fa511d55890eabe32021a3
+   ```
+3. Optionally, set the default number of days in the `config.php` file in the root folder before migrating (an administrator can change it later in *Settings > Booking Settings*):
+   ```php
+   const ATTACHED_FILES_RETENTION_DAYS = 0;
+   ```
+4. Migrate the database to include the new setting:
+   ```bash
+   php index.php console migrate
+   ```
+5. Make sure the cleanup job runs every night, e.g. with a cronjob at 02:00 for the user that runs the web server. `cleanup` also does the other cleanup tasks of Easy!Appointments; use `cleanup_attached_files` to only delete attached files.
+   ```
+   0 2 * * * cd /path/to/easyappointments && php index.php console cleanup
+   ```
+6. Make sure the web server never serves `storage/` directly. The commit adds `storage/uploads/.htaccess`, which works with Apache if `AllowOverride` permits it. Otherwise add this to the Apache configuration:
+   ```apache
+   <Directory "/path/to/easyappointments/storage">
+       Require all denied
+   </Directory>
+   ```
+   For nginx, see `docker/nginx/nginx.conf`.
+7. The JavaScript files are changed, so rebuild the minified files (e.g. `npx gulp scripts`) when `DEBUG_MODE` is off.
+
+### 26.2 How to Remove This Feature from Your Build
+
+In case you have tested this feature and decide that you don't want to have it after all, revert the commit in the root of your Easy!Appointments installation (another commit will be created, undoing the changes):
+```bash
+git revert 5c89b055c00e0288b7fa511d55890eabe32021a3
+```
+The setting row `attached_files_retention_days` can be left in the database; it is not used without this feature. If direct access to `storage/` is blocked in the web server configuration, attached files can not be downloaded without this feature.
+
+
+
+## Local Test Environment
+
+`docker-compose.apache.yml` starts a local environment that works like our production server (Apache with mod_php), with a MySQL database, [Mailpit](https://mailpit.axllent.org/) and phpMyAdmin (commit [6c149b17d4fe2a85028625992a747b0dc1708ad4](https://github.com/toekaa-lnu/easyappointments/commit/6c149b17d4fe2a85028625992a747b0dc1708ad4)):
+
+```bash
+docker compose -f docker-compose.apache.yml up -d --build
+```
+
+* **App** : http://localhost:8081, log in with `administrator` / `administrator`. On the first start, `config.php` is created (with `DEBUG_MODE` on, so the JavaScript files are used without building) and the database is installed. Later starts run the migrations.
+* **Mailpit** : http://localhost:8026. All e-mail sent by the app ends up here, so no test booking can e-mail a real person.
+* **phpMyAdmin** : http://localhost:8082, e.g. for moving a test booking back in time.
+
+The ports only listen on localhost and can be changed with `EA_PORT`, `MAILPIT_PORT` and `PMA_PORT`. Direct access to `storage/` is denied just like on the server. `docker compose -f docker-compose.apache.yml down -v` removes the database, for a fresh installation on the next start.
+
+Useful commands:
+```bash
+docker compose -f docker-compose.apache.yml exec apache composer test
+docker compose -f docker-compose.apache.yml exec apache php index.php console cleanup_attached_files
+docker compose -f docker-compose.apache.yml exec apache php index.php console seed
+```
+
+The tests that use the database run inside a transaction that is rolled back, and the attached files tests use a temporary folder, so the tests leave no traces. Don't load a copy of the production database into the test environment as it is: it contains personal data of students.
 
 
 ## General Merge and Migration instructions
