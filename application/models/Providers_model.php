@@ -474,6 +474,11 @@ class Providers_model extends EA_Model
      */
     public function delete(int $provider_id): void
     {
+        // LNU: Appointments are removed by a cascading foreign key, so their attached files are deleted here
+        // (README.md #26).
+        $this->load->model('appointments_model');
+        $this->appointments_model->delete_attached_files_where(['id_users_provider' => $provider_id]);
+
         $this->db->delete('users', ['id' => $provider_id]);
     }
 

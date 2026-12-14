@@ -1356,7 +1356,11 @@ App.Pages.Booking = (function () {
             );
 
             // Initialize attached files
-            App.Utils.AttachedFiles.initialize(appointment.id, appointment.attached_file_names || []);
+            App.Utils.AttachedFiles.initialize(
+                appointment.id,
+                appointment.attached_file_names || [],
+                appointment.hash,
+            );
 
             // Apply Customer's Data
             $lastName.val(customer.last_name);

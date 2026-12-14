@@ -33,6 +33,7 @@ class Cleanup
         $this->CI = &get_instance();
 
         $this->CI->load->model('customers_model');
+        $this->CI->load->model('appointments_model');
     }
 
     /**
@@ -46,6 +47,8 @@ class Cleanup
         $this->cleanup_logs();
         $this->cleanup_cache();
         $this->cleanup_customer_data();
+        // LNU: Attached Files Retention and Protected Download (README.md #26).
+        $this->cleanup_attached_files();
     }
 
     /**
@@ -175,5 +178,36 @@ class Cleanup
         }
 
         response(PHP_EOL . "⇾ Data retention cleanup completed. Deleted {$deleted_count} customer(s)." . PHP_EOL . PHP_EOL);
+    }
+
+    /**
+     * LNU: Delete attached files of appointments that have ended (README.md #26).
+     *
+     * The files are kept for the number of days in the "attached_files_retention_days" setting after the appointment
+     * day (0 = deleted the night after). An empty setting keeps them until the appointment is deleted. Files that
+     * belong to no appointment are always removed.
+     */
+    public function cleanup_attached_files(): void
+    {
+        $setting = trim((string) setting('attached_files_retention_days', ''));
+
+        // An empty (or invalid) setting disables the retention, but orphaned files are still removed.
+        $retention_days = ctype_digit($setting) ? (int) $setting : null;
+
+        if ($retention_days === null) {
+            response('⇾ Attached files retention is disabled (empty setting), only orphaned files are removed.' . PHP_EOL);
+        }
+
+        $result = $this->CI->appointments_model->purge_attached_files($retention_days);
+
+        $message = sprintf(
+            'Attached files cleanup completed: files of %d appointment(s) and %d orphaned file(s)/folder(s) deleted.',
+            $result['appointments'],
+            $result['orphans'],
+        );
+
+        log_message('info', $message);
+
+        response('⇾ ' . $message . PHP_EOL . PHP_EOL);
     }
 }

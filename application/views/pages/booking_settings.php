@@ -543,10 +543,19 @@ $max_appt_custom_fields = config('max_appt_custom_fields', 5);
                                                     <?= lang('attached_files_admin_allowed_types_hint') ?>
                                                 </label>
                                             </div>
+                                            <div class="form-group row">
+                                                <input class="form-input form-control form-control-sm col-3" type="number" id="attached-files-retention-days"
+                                                    data-field="attached_files_retention_days" min="0" step="1">
+                                                <label class="form-check-label col-7" for="attached-files-retention-days">
+                                                    <?= lang('attached_files_admin_retention_days') ?>
+                                                </label>
+                                            </div>
                                         </div>
                                         <div class="form-text text-muted">
                                             <small>
                                                 <?= lang('attached_files_admin_hint') ?>
+                                                <br>
+                                                <?= lang('attached_files_admin_retention_hint') ?>
                                             </small>
                                         </div>
                                     </div>

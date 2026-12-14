@@ -30,6 +30,8 @@ class Migration_Attached_files extends EA_Migration
         'attached_files_max_size',
         'attached_files_allowed_types',
         'attached_files_allowed_types_hint',
+        // LNU: Attached Files Retention and Protected Download (README.md #26).
+        'attached_files_retention_days',
     ];
 
     /**

@@ -19,6 +19,12 @@
 class Appointments_model extends EA_Model
 {
     /**
+     * LNU: Folder that holds one sub folder of attached files per appointment (README.md #2, #26). Absolute, so
+     * that the console cleanup works from any working directory. Tests point it at a temporary folder.
+     */
+    public string $attached_files_dir = FCPATH . 'storage/uploads';
+
+    /**
      * @var array
      */
     protected array $casts = [
@@ -367,6 +373,9 @@ class Appointments_model extends EA_Model
     public function delete(int $appointment_id): void
     {
         $this->db->delete('appointments', ['id' => $appointment_id]);
+
+        // LNU: Attached files go with the appointment, whichever way it is deleted (README.md #26).
+        $this->delete_attached_files($appointment_id);
     }
 
     /**
@@ -792,7 +801,7 @@ class Appointments_model extends EA_Model
      */
     public function get_attached_files_directory(int $appointment_id): string
     {
-        return 'storage/uploads/' . $appointment_id;
+        return rtrim($this->attached_files_dir, '/') . '/' . $appointment_id;
     }
 
     /**
@@ -959,5 +968,163 @@ class Appointments_model extends EA_Model
         }
 
         return $candidate;
+    }
+
+    /**
+     * LNU: Attached Files Retention and Protected Download (README.md #26).
+     */
+
+    /**
+     * Get the path of one of an appointment's attached files, if it exists.
+     *
+     * Only the base name of the given file name is used, so a path outside the appointment's folder can never be
+     * returned.
+     *
+     * @param int $appointment_id Appointment ID.
+     * @param string $filename File name, as listed by get_attached_files().
+     *
+     * @return string|null The path, or null if the appointment has no such file.
+     */
+    public function get_attached_file_path(int $appointment_id, string $filename): ?string
+    {
+        $filename = basename($filename);
+
+        if ($filename === '' || $filename === '.' || $filename === '..') {
+            return null;
+        }
+
+        if (!in_array($filename, $this->get_attached_files($appointment_id), true)) {
+            return null;
+        }
+
+        return $this->get_attached_files_directory($appointment_id) . '/' . $filename;
+    }
+
+    /**
+     * Delete the attached files of every appointment matching the given conditions.
+     *
+     * Use this before deleting a record whose appointments are removed by a cascading foreign key (customer,
+     * provider, service), since the database can not remove the files.
+     *
+     * @param array $where Conditions, e.g. ['id_users_customer' => 1].
+     *
+     * @return int Number of appointments whose files were deleted.
+     */
+    public function delete_attached_files_where(array $where): int
+    {
+        $appointments = $this->db->select('id')->where($where)->get('appointments')->result_array();
+
+        $count = 0;
+
+        foreach ($appointments as $appointment) {
+            if (is_dir($this->get_attached_files_directory((int) $appointment['id']))) {
+                $this->delete_attached_files((int) $appointment['id']);
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Delete the attached files of appointments that have ended, and files that belong to no appointment.
+     *
+     * - The files of an appointment are deleted when it ended before midnight (start of today) minus the given
+     *   number of days. With 0, the files of all appointments that ended before today are deleted.
+     * - Folders of appointments that no longer exist (e.g. removed by a database cascade), and loose files left
+     *   in the uploads folder by the older storage format, are deleted once they are older than $min_age_seconds,
+     *   so that an upload being saved right now is never touched.
+     *
+     * @param int|null $retention_days Whole days to keep the files after the appointment day, or null to keep them
+     * until the appointment is deleted (only orphans are removed then).
+     * @param int $min_age_seconds Minimum age of an orphaned file or folder before it is deleted.
+     *
+     * @return array ['appointments' => int, 'orphans' => int]
+     */
+    public function purge_attached_files(?int $retention_days, int $min_age_seconds = 3600): array
+    {
+        $result = ['appointments' => 0, 'orphans' => 0];
+
+        $uploads_dir = rtrim($this->attached_files_dir, '/');
+
+        if (!is_dir($uploads_dir)) {
+            return $result;
+        }
+
+        $threshold =
+            $retention_days === null
+                ? null
+                : (new DateTime('today'))->modify('-' . max(0, $retention_days) . ' days')->format('Y-m-d H:i:s');
+
+        $appointment_ids = [];
+        $orphan_paths = [];
+
+        foreach (scandir($uploads_dir) ?: [] as $entry) {
+            if ($entry[0] === '.' || $entry === 'index.html') {
+                continue; // ".", "..", ".htaccess" and the like
+            }
+
+            $path = $uploads_dir . '/' . $entry;
+
+            if (is_dir($path) && ctype_digit($entry)) {
+                $appointment_ids[(int) $entry] = $path;
+            } else {
+                $orphan_paths[] = $path;
+            }
+        }
+
+        if ($appointment_ids) {
+            $appointments = $this->db
+                ->select('id, end_datetime')
+                ->where_in('id', array_keys($appointment_ids))
+                ->get('appointments')
+                ->result_array();
+
+            foreach ($appointments as $appointment) {
+                if ($threshold !== null && $appointment['end_datetime'] < $threshold) {
+                    $this->delete_attached_files((int) $appointment['id']);
+                    $result['appointments']++;
+                }
+
+                unset($appointment_ids[(int) $appointment['id']]);
+            }
+
+            // What is left are folders of appointments that do not exist.
+            $orphan_paths = array_merge($orphan_paths, array_values($appointment_ids));
+        }
+
+        foreach ($orphan_paths as $path) {
+            if (time() - filemtime($path) < $min_age_seconds) {
+                continue;
+            }
+
+            if ($this->delete_path($path)) {
+                $result['orphans']++;
+            } else {
+                log_message('error', 'Could not delete orphaned attached file: ' . $path);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Delete a file, or a folder and everything in it.
+     *
+     * @param string $path
+     *
+     * @return bool
+     */
+    private function delete_path(string $path): bool
+    {
+        if (is_link($path) || is_file($path)) {
+            return unlink($path);
+        }
+
+        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $entry) {
+            $this->delete_path($path . '/' . $entry);
+        }
+
+        return rmdir($path);
     }
 }

@@ -27,6 +27,7 @@
 !/storage/sessions/.htaccess
 !/storage/sessions/index.html
 /storage/uploads/*
+!/storage/uploads/.htaccess
 !/storage/uploads/index.html
 /vendor/
 /metafile

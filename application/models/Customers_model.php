@@ -309,6 +309,11 @@ class Customers_model extends EA_Model
      */
     public function delete(int $customer_id): void
     {
+        // LNU: Appointments are removed by a cascading foreign key, so their attached files are deleted here
+        // (README.md #26).
+        $this->load->model('appointments_model');
+        $this->appointments_model->delete_attached_files_where(['id_users_customer' => $customer_id]);
+
         // Anonymize consent records before deleting customer (GDPR compliance)
         $this->db->where('id_users', $customer_id);
         $this->db->update('consents', [

@@ -93,4 +93,48 @@ class Permissions
 
         return false;
     }
+
+    /**
+     * LNU: Check if a user may see an appointment, and so download its attached files (README.md #26).
+     *
+     * The rules are the same as in the backend calendar: admins see all appointments, secretaries those of their
+     * providers, and providers their own, or all of them with "Extended Backend Permissions for Providers"
+     * (README.md #9).
+     *
+     * @param int $user_id
+     * @param array $appointment Must contain "id_users_provider".
+     *
+     * @return bool
+     */
+    public function has_appointment_access(int $user_id, array $appointment): bool
+    {
+        if ($user_id <= 0) {
+            return false;
+        }
+
+        $role_id = $this->CI->users_model->value($user_id, 'id_roles');
+
+        $role_slug = $this->CI->roles_model->value($role_id, 'slug');
+
+        // Only backend roles are checked further (customers have no user settings, which can() needs).
+        if (!in_array($role_slug, [DB_SLUG_ADMIN, DB_SLUG_SECRETARY, DB_SLUG_PROVIDER], true)) {
+            return false;
+        }
+
+        if (cannot('view', PRIV_APPOINTMENTS, $user_id)) {
+            return false;
+        }
+
+        $provider_id = (int) $appointment['id_users_provider'];
+
+        if ($role_slug === DB_SLUG_ADMIN) {
+            return true;
+        }
+
+        if ($role_slug === DB_SLUG_SECRETARY) {
+            return $this->CI->secretaries_model->is_provider_supported($user_id, $provider_id);
+        }
+
+        return $user_id === $provider_id || (bool) setting('provider_extended_backend_permissions');
+    }
 }

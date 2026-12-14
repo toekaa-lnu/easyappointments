@@ -150,6 +150,12 @@ class Config
     // const ATTACHED_FILES_MAX_SIZE = 8000000;
     // const ATTACHED_FILES_ALLOWED_TYPES = '.doc,.docx,application/msword';
     // const ATTACHED_FILES_ALLOWED_TYPES_HINT = 'attached_files_user_allowed_types_hint';
+    //
+    // ATTACHED_FILES_RETENTION_DAYS is the default number of days to keep
+    // attached files after the appointment day, before the nightly cleanup
+    // ("php index.php console cleanup") deletes them. 0 = the night after.
+    //
+    // const ATTACHED_FILES_RETENTION_DAYS = 0;
 
     // Unit Selection for Booking Advance Timeout (Optional)
     // ------------------------------------------------------------------------
